@@ -31,6 +31,7 @@ WAV_HEADER = (b"RIFF", b"WAVE")
 SAMPLE_LIMIT = 10 * 1024 * 1024  # MiMo 参考音频上限 10MB
 TMP_KEEP_SECONDS = 2 * 3600
 MODES = ("clone", "voicedesign", "preset")
+_MISSING = object()
 
 
 def detect_audio_mime(raw: bytes) -> str:
@@ -82,10 +83,11 @@ class MiMoTTS:
 
     # ---------------------------------------------------------------- 配置读取
     def _cfg(self, key: str, default=None):
-        try:
-            return self.conf.get(key, default)
-        except Exception:
-            return default
+        """按逻辑名读配置；分组后的嵌套结构与旧平铺结构都能解析。"""
+        from . import config_map
+
+        value = config_map.resolve(self.conf, key, _MISSING)
+        return default if value is _MISSING else value
 
     @property
     def api_key(self) -> str:
@@ -234,9 +236,18 @@ class MiMoTTS:
         return self._sem
 
     # ------------------------------------------------------------------- 请求
-    def build_payload(self, text: str, mode: str | None = None) -> dict:
+    def build_payload(
+        self, text: str, mode: str | None = None, director: str = ""
+    ) -> dict:
+        """构造请求体。
+
+        ``director`` 是子智能体写的导演指令，走 ``user`` 通道；为空时回落到
+        配置里的固定音色描述。assistant 通道只放台词（含风格/音频标签）。
+        """
         mode = mode or self.voice_mode
-        style = self.voice_description or str(self._cfg("style_prompt", "") or "").strip()
+        style = str(director or "").strip() or self.voice_description or str(
+            self._cfg("style_prompt", "") or ""
+        ).strip()
         messages: list[dict] = []
         if style:
             messages.append({"role": "user", "content": style})
@@ -254,19 +265,25 @@ class MiMoTTS:
                 raise MiMoError("音色设计模式需要填写 voice_description")
         return {"model": self._model_name(mode), "messages": messages, "audio": audio}
 
-    def cache_key(self, text: str, mode: str | None = None) -> str:
+    def cache_key(
+        self, text: str, mode: str | None = None, director: str = ""
+    ) -> str:
         mode = mode or self.voice_mode
-        style = self.voice_description or str(self._cfg("style_prompt", "") or "").strip()
+        style = (
+            str(director or "").strip()
+            or self.voice_description
+            or str(self._cfg("style_prompt", "") or "").strip()
+        )
         raw = "|".join([self._model_name(mode), self._voice_identity(mode), style, text])
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
-    async def synthesize(self, text: str) -> Path:
+    async def synthesize(self, text: str, director: str = "") -> Path:
         text = (text or "").strip()
         if not text:
             raise MiMoError("待合成文本为空")
         mode = self.voice_mode
         try:
-            return await self._synthesize_with(mode, text)
+            return await self._synthesize_with(mode, text, director)
         except MiMoHTTPError as exc:
             fallback = self.fallback_mode
             if exc.status_code == 429 and fallback != "none":
@@ -274,13 +291,15 @@ class MiMoTTS:
                     f"[voice_reply] {mode} 被平台限流(429)，改用 {fallback} 合成"
                 )
                 self.stats["fallbacks"] += 1
-                return await self._synthesize_with(fallback, text)
+                return await self._synthesize_with(fallback, text, director)
             raise
 
-    async def _synthesize_with(self, mode: str, text: str) -> Path:
+    async def _synthesize_with(
+        self, mode: str, text: str, director: str = ""
+    ) -> Path:
         self.last_mode = mode
         use_cache = bool(self._cfg("cache_enabled", True))
-        key = self.cache_key(text, mode)
+        key = self.cache_key(text, mode, director)
         if use_cache:
             hit = self.cache.get(key)
             if hit is not None:
@@ -289,7 +308,7 @@ class MiMoTTS:
                 return hit
         started = time.monotonic()
         try:
-            raw = await self._request(text, mode)
+            raw = await self._request(text, mode, director)
         except Exception:
             self.stats["failures"] += 1
             raise
@@ -301,10 +320,10 @@ class MiMoTTS:
         path.write_bytes(raw)
         return path
 
-    async def _request(self, text: str, mode: str) -> bytes:
+    async def _request(self, text: str, mode: str, director: str = "") -> bytes:
         if not self.api_key:
             raise MiMoError("未配置 MiMo API Key")
-        payload = self.build_payload(text, mode)
+        payload = self.build_payload(text, mode, director)
         url = f"{self.api_base}/chat/completions"
         headers = {
             "Authorization": f"Bearer {self.api_key}",
