@@ -152,5 +152,40 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(json.loads(self.cfg.read_text(encoding="utf-8")), old)
 
 
+    def test_voice_service(self) -> None:
+        import asyncio
+        import sys
+        import tempfile
+        from unittest.mock import patch
+        from astrbot.core.star.plugin_service import PluginServiceRegistry
+        from astrbot.core.star.star import StarMetadata
+        from astrbot.core.utils.plugin_scope import plugin_scope
+
+        ROOT = Path(__file__).resolve().parents[1]
+        if str(ROOT.parent) not in sys.path:
+            sys.path.insert(0, str(ROOT.parent))
+        import astrbot_plugin_voice_reply.main as vr_main  # type: ignore
+
+        reg = PluginServiceRegistry()
+        meta = StarMetadata(author="AcceleratorYue", name="astrbot_plugin_voice_reply", version="1.8.3")
+
+        class FakeCtx:
+            service = reg
+            def get_config(self): return {}
+
+        async def run():
+            with tempfile.TemporaryDirectory() as tmp:
+                with patch.object(vr_main.StarTools, "get_data_dir", return_value=Path(tmp)):
+                    plugin = vr_main.VoiceReply(FakeCtx(), {})
+                    with plugin_scope(meta.plugin_id), reg._lifecycle(meta):
+                        await plugin.initialize()
+                    h = await reg.require("acceleratoryue/astrbot_plugin_voice_reply", "voice-synthesis", timeout=0)
+                    st = await h.status()
+                    self.assertIn("enabled", st)
+                    await plugin.terminate()
+
+        asyncio.run(run())
+
+
 if __name__ == "__main__":
     unittest.main()

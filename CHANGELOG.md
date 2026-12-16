@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.3 (2026-12-17)
+
+- 适配 AstrBot 4.30.5 官方插件间服务（`context.service`）：在 `initialize()` 发布 `voice-synthesis` 服务（`status` / `synthesize`）及类型存根；
+- `_conf_schema.json` 为 `director.provider_id` 增加 `select_provider` 模型选择器。
+
 ## 1.8.2 (2026-12-15)
 
 动态语音状态说明移出 system_prompt（保护前缀缓存）+ 配置迁移告警与校验。

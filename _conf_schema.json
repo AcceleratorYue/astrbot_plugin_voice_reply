@@ -44,7 +44,8 @@
         "description": "导演模型 Provider ID",
         "type": "string",
         "default": "",
-        "hint": "留空=跟随当前会话模型。建议填一个便宜、快的模型专门做导演，可以在 WebUI「服务提供商」里查到 ID。"
+        "hint": "留空=跟随当前会话模型。建议填一个便宜、快的模型专门做导演，可以在 WebUI「服务提供商」里查到 ID。",
+        "_special": "select_provider"
       },
       "context_enabled": {
         "description": "让导演参考聊天上下文",

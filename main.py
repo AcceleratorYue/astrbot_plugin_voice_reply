@@ -19,7 +19,43 @@ from pathlib import Path
 import astrbot.api.message_components as Comp
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
+from typing import Any
+
 from astrbot.api.star import Context, Star, StarTools, register
+
+try:
+    from .service_compat import provide_services
+    from .service_protocol import VoiceSynthesisService
+except ImportError:  # pragma: no cover
+    from service_compat import provide_services  # type: ignore[no-redef]
+    from service_protocol import VoiceSynthesisService  # type: ignore[no-redef]
+
+
+class _VoiceSynthesisServiceImpl:
+    def __init__(self, plugin: "VoiceReply") -> None:
+        self._plugin = plugin
+
+    async def status(self) -> dict[str, Any]:
+        desc = self._plugin.tts.describe() if self._plugin.tts else {}
+        return {
+            "enabled": bool(self._plugin._cfg("enabled", True)),
+            "tts_ready": bool(desc.get("api_key_set")) and (
+                bool(desc.get("sample")) or desc.get("voice_mode") == "preset"
+            ),
+            **desc,
+        }
+
+    async def synthesize(self, text: str) -> str:
+        if not self._plugin.tts:
+            raise RuntimeError("TTS not initialized")
+        cleaned = clean_for_tts(
+            str(text or "").strip(),
+            strip_emoji=bool(self._plugin._cfg("strip_emoji", True)),
+        )
+        if not cleaned:
+            raise ValueError("empty text")
+        path = await self._plugin.tts.synthesize(cleaned)
+        return str(path)
 from astrbot.core.message.message_event_result import ResultContentType
 from astrbot.core.star.filter.command import GreedyStr
 from astrbot.core.star.filter.permission import PermissionType
@@ -48,7 +84,7 @@ PLUGIN_NAME = "astrbot_plugin_voice_reply"
 _MISSING = object()
 
 
-@register("voice_reply", "AcceleratorYue", "模型自主调用 + 子智能体导演的语音回复（MiMo 音色克隆）", "1.8.2")
+@register("voice_reply", "AcceleratorYue", "模型自主调用 + 子智能体导演的语音回复（MiMo 音色克隆）", "1.8.3")
 class VoiceReply(Star):
     def __init__(self, context: Context, config: AstrBotConfig):
         super().__init__(context)
@@ -66,6 +102,7 @@ class VoiceReply(Star):
 
     # ------------------------------------------------------------ 生命周期
     async def initialize(self) -> None:
+        provide_services(self.context, (VoiceSynthesisService, _VoiceSynthesisServiceImpl(self)))
         cleanup_tmp(self.data_dir / "tmp")
         if self._cfg("proactive_voice_enabled", True):
             self._install_send_hook()
@@ -1018,7 +1055,7 @@ class VoiceReply(Star):
         directed = self.stats.get("directed", 0)
         director_failed = self.stats.get("director_failed", 0)
         lines = [
-            "语音接管 v1.8.2",
+            "语音接管 v1.8.3",
             f"工具调用：{tool_text}",
             f"导演统计：成功 {directed}｜退回原文 {director_failed}",
             f"触发：{trigger_text}",

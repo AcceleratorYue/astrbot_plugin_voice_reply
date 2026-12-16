@@ -6,7 +6,7 @@ desc: >-
   由子智能体专门做朗读文本整理、风格选择、音频标签编排与导演指令撰写，再交给 MiMo TTS 合成。
   可选把最近聊天上下文传给子智能体辅助判断语气。语音合成不经过 AstrBot 内置 TTS，
   不受概率与分段影响；关键词/标签触发与定时任务接管仍然保留。
-version: 1.8.2
+version: 1.8.3
 author: AcceleratorYue
 repo: https://github.com/AcceleratorYue/astrbot_plugin_voice_reply
 social_link: https://github.com/AcceleratorYue
